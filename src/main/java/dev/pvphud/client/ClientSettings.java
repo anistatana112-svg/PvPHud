@@ -1,0 +1,47 @@
+package dev.pvphud.client;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.LoggerFactory;
+
+public final class ClientSettings {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    public boolean enabled = true;
+    public boolean showArmor = true;
+    public boolean showHands = true;
+    public boolean showDurability = true;
+    public boolean showApples = true;
+    public boolean showUnknownApples = true;
+    public float scale = 1.0f;
+    public float opacity = 0.88f;
+    public int offsetX = 44;
+    public int offsetY = -54;
+
+    public static ClientSettings load() {
+        Path path = FabricLoader.getInstance().getConfigDir().resolve("pvphud.json");
+        ClientSettings cfg = new ClientSettings();
+        try {
+            Files.createDirectories(path.getParent());
+            if (Files.exists(path)) {
+                ClientSettings read = JSON.fromJson(Files.readString(path), ClientSettings.class);
+                if (read != null) cfg = read;
+            } else {
+                Files.writeString(path, JSON.toJson(cfg));
+            }
+        } catch (Exception e) {
+            LoggerFactory.getLogger("PvPHud").warn("Invalid client config, using defaults", e);
+        }
+        cfg.scale = safe(cfg.scale, .5f, 2f, 1f);
+        cfg.opacity = safe(cfg.opacity, .3f, 1f, .88f);
+        cfg.offsetX = Math.max(-800, Math.min(800, cfg.offsetX));
+        cfg.offsetY = Math.max(-800, Math.min(800, cfg.offsetY));
+        return cfg;
+    }
+
+    private static float safe(float n, float min, float max, float fallback) {
+        return Float.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    }
+}

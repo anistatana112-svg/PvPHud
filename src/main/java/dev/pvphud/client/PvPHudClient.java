@@ -1,0 +1,184 @@
+package dev.pvphud.client;
+
+import dev.pvphud.net.AppleCountsPayload;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.EntityHitResult;
+
+/** Visual-only: no attack, aim, movement or C2S packets. */
+public final class PvPHudClient implements ClientModInitializer {
+    private static final Identifier MARKER = Identifier.of("pvphud", "textures/gui/target_marker.png");
+    private static final EquipmentSlot[] ARMOR = {
+        EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+    private static final long DATA_TTL_NS = 3_500_000_000L;
+    private static final int PANEL_WIDTH = 180;
+    private static final ItemStack GOLDEN = new ItemStack(Items.GOLDEN_APPLE);
+    private static final ItemStack ENCHANTED = new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
+
+    private record Counts(int golden, int enchanted, long receivedAt) {}
+    private final Map<UUID, Counts> received = new HashMap<>();
+    private ClientSettings cfg;
+    private PlayerEntity target;
+    private Object lastWorld;
+    private long previousFrame;
+    private float alpha;
+
+    @Override public void onInitializeClient() {
+        cfg = ClientSettings.load();
+        ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
+            context.client().execute(() -> {
+                if (context.client().world != null) {
+                    received.put(payload.playerId(), new Counts(
+                        Math.max(0, payload.golden()), Math.max(0, payload.enchanted()),
+                        System.nanoTime()));
+                }
+            })
+        );
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            received.clear();
+            target = null;
+            lastWorld = null;
+            alpha = 0;
+        });
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
+            Identifier.of("pvphud", "target_hud"), (context, tick) -> render(context));
+    }
+
+    private static float bound(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+    private static int rgba(int rgb, float alpha) {
+        return (Math.round(bound(alpha, 0, 1) * 255) << 24) | (rgb & 0xFFFFFF);
+    }
+    private void label(DrawContext ctx, MinecraftClient mc, String text, int x, int y, int rgb) {
+        ctx.drawText(mc.textRenderer, text, x, y, rgba(rgb, alpha), false);
+    }
+
+    private void render(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        long now = System.nanoTime();
+        float elapsed = previousFrame == 0 ? 0 : bound((now - previousFrame) / 1e9f, 0, .1f);
+        previousFrame = now;
+        if (!cfg.enabled || mc.world == null || mc.player == null || mc.currentScreen != null || mc.options.hudHidden) {
+            target = null;
+            alpha = 0;
+            return;
+        }
+        if (lastWorld != mc.world) {
+            lastWorld = mc.world;
+            received.clear();
+            target = null;
+            alpha = 0;
+        }
+        PlayerEntity hovered = mc.crosshairTarget instanceof EntityHitResult hit
+            && hit.getEntity() instanceof PlayerEntity player
+            && player != mc.player && player.isAlive() && !player.isInvisibleTo(mc.player)
+            ? player : null;
+        if (hovered != null && target != hovered) {
+            target = hovered;
+            alpha = 0;
+        }
+        if (target == null || target.isRemoved() || !target.isAlive() || target.isInvisibleTo(mc.player)) {
+            target = null;
+            alpha = 0;
+            return;
+        }
+        alpha = bound(alpha + elapsed * (hovered == null ? -5.5f : 8.0f), 0, 1);
+        if (alpha <= .02f) {
+            if (hovered == null) target = null;
+            return;
+        }
+        Counts data = received.get(target.getUuid());
+        boolean trusted = data != null && now - data.receivedAt() < DATA_TTL_NS;
+        boolean apples = cfg.showApples && (trusted || cfg.showUnknownApples);
+        int height = 28 + (cfg.showArmor ? 44 : 0) + (cfg.showHands ? 38 : 0) + (apples ? 30 : 0);
+        int sw = mc.getWindow().getScaledWidth();
+        int sh = mc.getWindow().getScaledHeight();
+        int centerX = sw / 2;
+        int centerY = sh / 2;
+        float scale = Math.min(cfg.scale, Math.min((sw / 2f - 18) / PANEL_WIDTH, (sh - 8f) / height));
+        if (scale < .3f) return;
+        int pw = (int) Math.ceil(PANEL_WIDTH * scale);
+        int ph = (int) Math.ceil(height * scale);
+        boolean right = cfg.offsetX >= 0;
+        int x = right
+            ? Math.max(centerX + 16, Math.min(sw - pw - 4, centerX + cfg.offsetX))
+            : Math.min(centerX - pw - 16, Math.max(4, centerX + cfg.offsetX - pw));
+        x = Math.max(4, Math.min(sw - pw - 4, x));
+        int y = Math.max(4, Math.min(sh - ph - 4, centerY + cfg.offsetY));
+        var mat = ctx.getMatrices();
+        mat.pushMatrix();
+        mat.translate(x, y);
+        mat.scale(scale, scale);
+        try {
+            float opacity = alpha * cfg.opacity;
+            ctx.fillGradient(0, 0, PANEL_WIDTH, height,
+                rgba(0x0C1420, opacity), rgba(0x182535, opacity));
+            ctx.fill(0, 1, 2, height - 1, rgba(0x54E2D4, alpha));
+            ctx.fill(3, 0, PANEL_WIDTH - 3, 1, rgba(0x54E2D4, alpha * .5f));
+            ctx.drawTexture(RenderPipelines.GUI_TEXTURED, MARKER,
+                7, 5, 0, 0, 16, 16, 16, 16, rgba(0xFFFFFF, alpha));
+            label(ctx, mc, mc.textRenderer.trimToWidth(target.getName().getString(), PANEL_WIDTH - 48),
+                27, 8, 0xF5F8FB);
+            ctx.fill(8, 24, PANEL_WIDTH - 8, 25, rgba(0x405269, alpha));
+            int row = 28;
+            if (cfg.showArmor) {
+                for (int i = 0; i < 4; i++) armorSlot(ctx, mc, target.getEquippedStack(ARMOR[i]), 8 + i * 43, row);
+                row += 44;
+            }
+            if (cfg.showHands) {
+                handSlot(ctx, mc, target.getMainHandStack(), "Основная", 8, row);
+                handSlot(ctx, mc, target.getOffHandStack(), "Вторая", 94, row);
+                row += 38;
+            }
+            if (apples) {
+                ctx.fill(8, row, PANEL_WIDTH - 8, row + 1, rgba(0x405269, alpha));
+                if (alpha > .4f) {
+                    ctx.drawItem(GOLDEN, 8, row + 6);
+                    ctx.drawItem(ENCHANTED, 93, row + 6);
+                }
+                String n = trusted ? Integer.toString(data.golden()) : "?";
+                String e = trusted ? Integer.toString(data.enchanted()) : "?";
+                label(ctx, mc, n, 28, row + 10, trusted ? 0xF1C554 : 0x9CA8B8);
+                label(ctx, mc, e, 114, row + 10, trusted ? 0xC99AF7 : 0x9CA8B8);
+            }
+        } finally {
+            mat.popMatrix();
+        }
+    }
+
+    private void armorSlot(DrawContext ctx, MinecraftClient mc, ItemStack stack, int x, int y) {
+        ctx.fill(x, y, x + 36, y + 38, rgba(0x26374A, alpha * .75f));
+        if (!stack.isEmpty() && alpha > .4f) ctx.drawItem(stack, x + 10, y + 3);
+        if (cfg.showDurability && !stack.isEmpty() && stack.isDamageable() && stack.getMaxDamage() > 0) {
+            float percentage = bound(1f - (float) stack.getDamage() / stack.getMaxDamage(), 0, 1);
+            int tint = percentage >= .6f ? 0x5DD9A4 : percentage >= .25f ? 0xF1BF57 : 0xF27A7A;
+            label(ctx, mc, Math.round(percentage * 100) + "%", x + 6, y + 22, tint);
+            ctx.fill(x + 4, y + 34, x + 32, y + 36, rgba(0x4D5C6B, alpha));
+            ctx.fill(x + 4, y + 34, x + 4 + Math.round(28 * percentage), y + 36, rgba(tint, alpha));
+        }
+    }
+
+    private void handSlot(DrawContext ctx, MinecraftClient mc, ItemStack stack, String name, int x, int y) {
+        ctx.fill(x, y, x + 78, y + 32, rgba(0x26374A, alpha * .75f));
+        if (!stack.isEmpty() && alpha > .4f) ctx.drawItem(stack, x + 3, y + 7);
+        label(ctx, mc, name, x + 23, y + 3, 0xA7BECF);
+        String itemName = stack.isEmpty() ? "—" : mc.textRenderer.trimToWidth(stack.getName().getString(), 52);
+        label(ctx, mc, itemName, x + 23, y + 16, 0xF4F7FA);
+    }
+}
