@@ -31,7 +31,7 @@ public final class PvPHudMod implements ModInitializer {
                 if (!ServerPlayNetworking.canSend(viewer, AppleCountsPayload.ID)) continue;
                 List<ServerPlayerEntity> nearby = new ArrayList<>();
                 for (ServerPlayerEntity subject : players) {
-                    if (viewer == subject || viewer.getWorld() != subject.getWorld()) continue;
+                    if (viewer == subject || viewer.getEntityWorld() != subject.getEntityWorld()) continue;
                     if (viewer.squaredDistanceTo(subject) <= radiusSquared) nearby.add(subject);
                 }
                 nearby.sort(Comparator.comparingDouble(viewer::squaredDistanceTo));
