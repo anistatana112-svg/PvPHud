@@ -16,7 +16,7 @@ public final class ClientSettings {
     public boolean showApples = true;
     public boolean showUnknownApples = true;
     public float scale = 1.0f;
-    public float opacity = 0.88f;
+    public float opacity = 0.96f;
     public int offsetX = 44;
     public int offsetY = -54;
 
@@ -34,11 +34,16 @@ public final class ClientSettings {
         } catch (Exception e) {
             LoggerFactory.getLogger("PvPHud").warn("Invalid client config, using defaults", e);
         }
-        cfg.scale = safe(cfg.scale, .5f, 2f, 1f);
+        cfg.scale = safe(cfg.scale, .35f, 2f, 1f);
         cfg.opacity = safe(cfg.opacity, .3f, 1f, .88f);
         cfg.offsetX = Math.max(-800, Math.min(800, cfg.offsetX));
         cfg.offsetY = Math.max(-800, Math.min(800, cfg.offsetY));
         return cfg;
+    }
+
+    public void save() {
+        try { Files.writeString(FabricLoader.getInstance().getConfigDir().resolve("pvphud.json"), JSON.toJson(this)); }
+        catch (Exception e) { LoggerFactory.getLogger("PvPHud").warn("Cannot save config", e); }
     }
 
     private static float safe(float n, float min, float max, float fallback) {

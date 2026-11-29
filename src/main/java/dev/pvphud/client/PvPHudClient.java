@@ -40,6 +40,7 @@ public final class PvPHudClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         cfg = ClientSettings.load();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("scale").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("value", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0.35f, 2f)).executes(c -> { cfg.scale = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "value"); cfg.save(); c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud scale: " + cfg.scale)); return 1; })))));
         ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
             context.client().execute(() -> {
                 if (context.client().world != null) {
@@ -66,7 +67,7 @@ public final class PvPHudClient implements ClientModInitializer {
         return (Math.round(bound(alpha, 0, 1) * 255) << 24) | (rgb & 0xFFFFFF);
     }
     private void label(DrawContext ctx, MinecraftClient mc, String text, int x, int y, int rgb) {
-        ctx.drawText(mc.textRenderer, text, x, y, rgba(rgb, alpha), false);
+        ctx.drawText(mc.textRenderer, text, x, y, rgba(rgb, alpha), true);
     }
 
     private void render(DrawContext ctx) {
@@ -163,8 +164,9 @@ public final class PvPHudClient implements ClientModInitializer {
     }
 
     private void armorSlot(DrawContext ctx, MinecraftClient mc, ItemStack stack, int x, int y) {
-        ctx.fill(x, y, x + 36, y + 38, rgba(0x26374A, alpha * .75f));
-        if (!stack.isEmpty() && alpha > .4f) ctx.drawItem(stack, x + 10, y + 3);
+        ctx.fill(x, y, x + 36, y + 38, rgba(0x34465B, alpha));
+        if (!stack.isEmpty()) ctx.drawItem(stack, x + 10, y + 3);
+        else label(ctx, mc, "?", x + 15, y + 8, 0xFFFFFF);
         if (cfg.showDurability && !stack.isEmpty() && stack.isDamageable() && stack.getMaxDamage() > 0) {
             float percentage = bound(1f - (float) stack.getDamage() / stack.getMaxDamage(), 0, 1);
             int tint = percentage >= .6f ? 0x5DD9A4 : percentage >= .25f ? 0xF1BF57 : 0xF27A7A;
@@ -176,7 +178,7 @@ public final class PvPHudClient implements ClientModInitializer {
 
     private void handSlot(DrawContext ctx, MinecraftClient mc, ItemStack stack, String name, int x, int y) {
         ctx.fill(x, y, x + 78, y + 32, rgba(0x26374A, alpha * .75f));
-        if (!stack.isEmpty() && alpha > .4f) ctx.drawItem(stack, x + 3, y + 7);
+        if (!stack.isEmpty()) ctx.drawItem(stack, x + 3, y + 7);
         label(ctx, mc, name, x + 23, y + 3, 0xA7BECF);
         String itemName = stack.isEmpty() ? "—" : mc.textRenderer.trimToWidth(stack.getName().getString(), 52);
         label(ctx, mc, itemName, x + 23, y + 16, 0xF4F7FA);
