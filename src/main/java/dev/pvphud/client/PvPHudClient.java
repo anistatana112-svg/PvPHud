@@ -37,10 +37,30 @@ public final class PvPHudClient implements ClientModInitializer {
     private Object lastWorld;
     private long previousFrame;
     private float alpha;
+    private boolean resizing;
+    private static final ItemStack[] PREVIEW = {new ItemStack(Items.NETHERITE_HELMET), new ItemStack(Items.NETHERITE_CHESTPLATE), new ItemStack(Items.NETHERITE_LEGGINGS), new ItemStack(Items.NETHERITE_BOOTS)};
 
     @Override public void onInitializeClient() {
         cfg = ClientSettings.load();
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("scale").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("value", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0.35f, 2f)).executes(c -> { cfg.scale = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "value"); cfg.save(); c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud scale: " + cfg.scale)); return 1; })))));
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (!(screen instanceof net.minecraft.client.gui.screen.ChatScreen)) return;
+            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((scr, ctx, mx, my, tick) -> {
+                int x = Math.max(4, width / 2 - 75), y = Math.max(4, height - 58);
+                boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+                if (down && (resizing || (mx >= x && mx <= x + 150 && my >= y && my <= y + 12))) {
+                    resizing = true;
+                    cfg.scale = bound(.35f + (mx - x) / 150f * 1.65f, .35f, 2f);
+                } else if (!down && resizing) { resizing = false; cfg.save(); }
+                render(ctx, true);
+                ctx.fill(x-3,y-14,x+153,y+15,0xED101820);
+                ctx.drawText(client.textRenderer, "PvPHud: " + Math.round(cfg.scale*100) + "%", x,y-11,0xFFFFFFFF,true);
+                ctx.fill(x,y+4,x+150,y+8,0xFF526477);
+                int knob = x + Math.round((cfg.scale-.35f)/1.65f*150);
+                ctx.fill(knob-3,y,knob+3,y+12,0xFF54E2D4);
+            });
+            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; cfg.save(); });
+        });
         ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
             context.client().execute(() -> {
                 if (context.client().world != null) {
@@ -57,7 +77,7 @@ public final class PvPHudClient implements ClientModInitializer {
             alpha = 0;
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
-            Identifier.of("pvphud", "target_hud"), (context, tick) -> render(context));
+            Identifier.of("pvphud", "target_hud"), (context, tick) -> render(context, false));
     }
 
     private static float bound(float v, float min, float max) {
@@ -70,12 +90,12 @@ public final class PvPHudClient implements ClientModInitializer {
         ctx.drawText(mc.textRenderer, text, x, y, rgba(rgb, alpha), true);
     }
 
-    private void render(DrawContext ctx) {
+    private void render(DrawContext ctx, boolean preview) {
         MinecraftClient mc = MinecraftClient.getInstance();
         long now = System.nanoTime();
         float elapsed = previousFrame == 0 ? 0 : bound((now - previousFrame) / 1e9f, 0, .1f);
         previousFrame = now;
-        if (!cfg.enabled || mc.world == null || mc.player == null || mc.currentScreen != null || mc.options.hudHidden) {
+        if (!cfg.enabled || mc.world == null || mc.player == null || (!preview && mc.currentScreen != null) || mc.options.hudHidden) {
             target = null;
             alpha = 0;
             return;
@@ -94,17 +114,17 @@ public final class PvPHudClient implements ClientModInitializer {
             target = hovered;
             alpha = 0;
         }
-        if (target == null || target.isRemoved() || !target.isAlive() || target.isInvisibleTo(mc.player)) {
+        if (!preview && (target == null || target.isRemoved() || !target.isAlive() || target.isInvisibleTo(mc.player))) {
             target = null;
             alpha = 0;
             return;
         }
-        alpha = bound(alpha + elapsed * (hovered == null ? -5.5f : 8.0f), 0, 1);
+        alpha = preview ? 1f : bound(alpha + elapsed * (hovered == null ? -5.5f : 8.0f), 0, 1);
         if (alpha <= .02f) {
             if (hovered == null) target = null;
             return;
         }
-        Counts data = received.get(target.getUuid());
+        Counts data = preview ? null : received.get(target.getUuid());
         boolean trusted = data != null && now - data.receivedAt() < DATA_TTL_NS;
         boolean apples = cfg.showApples && (trusted || cfg.showUnknownApples);
         int height = 28 + (cfg.showArmor ? 44 : 0) + (cfg.showHands ? 38 : 0) + (apples ? 30 : 0);
@@ -134,17 +154,17 @@ public final class PvPHudClient implements ClientModInitializer {
             ctx.fill(3, 0, PANEL_WIDTH - 3, 1, rgba(0x54E2D4, alpha * .5f));
             ctx.drawTexture(RenderPipelines.GUI_TEXTURED, MARKER,
                 7, 5, 0, 0, 16, 16, 16, 16, rgba(0xFFFFFF, alpha));
-            label(ctx, mc, mc.textRenderer.trimToWidth(target.getName().getString(), PANEL_WIDTH - 48),
+            label(ctx, mc, mc.textRenderer.trimToWidth((preview ? "PvPHud Preview" : target.getName().getString()), PANEL_WIDTH - 48),
                 27, 8, 0xF5F8FB);
             ctx.fill(8, 24, PANEL_WIDTH - 8, 25, rgba(0x405269, alpha));
             int row = 28;
             if (cfg.showArmor) {
-                for (int i = 0; i < 4; i++) armorSlot(ctx, mc, target.getEquippedStack(ARMOR[i]), 8 + i * 43, row);
+                for (int i = 0; i < 4; i++) armorSlot(ctx, mc, preview ? PREVIEW[i] : target.getEquippedStack(ARMOR[i]), 8 + i * 43, row);
                 row += 44;
             }
             if (cfg.showHands) {
-                handSlot(ctx, mc, target.getMainHandStack(), "Основная", 8, row);
-                handSlot(ctx, mc, target.getOffHandStack(), "Вторая", 94, row);
+                handSlot(ctx, mc, preview ? GOLDEN : target.getMainHandStack(), "Основная", 8, row);
+                handSlot(ctx, mc, preview ? ENCHANTED : target.getOffHandStack(), "Вторая", 94, row);
                 row += 38;
             }
             if (apples) {
