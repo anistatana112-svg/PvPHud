@@ -45,14 +45,18 @@ public final class PvPHudClient implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         cfg = ClientSettings.load();
+        VanillaLayout.settings = cfg;
+        registerControls();
         timers = new CombatTimers(cfg);
         personal = new PersonalHud(cfg);
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("scale").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("value", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0.35f, 2f)).executes(c -> { cfg.scale = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "value"); cfg.save(); c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud scale: " + cfg.scale)); return 1; })))));
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (!(screen instanceof net.minecraft.client.gui.screen.ChatScreen)) return;
             net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((scr, ctx, mx, my, tick) -> {
+                if (!cfg.enabled) return;
                 int x = Math.max(4, width / 2 - 75), y = Math.max(4, height - 58);
                 boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+                if (VanillaLayout.edit(ctx, client, mx, my, down)) return;
                 if (down && !mouseWasDown) {
                     resizing = mx >= x && mx <= x + 150 && my >= y && my <= y + 12;
                     dragging = !resizing && mx >= panelX && mx < panelX + panelW && my >= panelY && my < panelY + panelH;
@@ -79,7 +83,7 @@ public final class PvPHudClient implements ClientModInitializer {
                 int knob = x + Math.round((cfg.scale-.35f)/1.65f*150);
                 ctx.fill(knob-3,y,knob+3,y+12,0xFF54E2D4);
             });
-            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; dragging = false; mouseWasDown = false; timers.finish(); personal.finish(); cfg.save(); });
+            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; dragging = false; mouseWasDown = false; VanillaLayout.finish(); timers.finish(); personal.finish(); cfg.save(); });
         });
         ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
             context.client().execute(() -> {
@@ -98,6 +102,23 @@ public final class PvPHudClient implements ClientModInitializer {
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
             Identifier.of("pvphud", "target_hud"), (context, tick) -> { render(context, false); timers.render(context, MinecraftClient.getInstance(), false, 0, 0, false); personal.render(context, MinecraftClient.getInstance(), false, 0, 0, false); });
+    }
+
+    private void registerControls() {
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {
+            var root = net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud");
+            for (String action : new String[]{"on","off","toggle","reset"}) {
+                root.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal(action).executes(c -> {
+                    if (action.equals("reset")) cfg.resetLayout();
+                    else cfg.enabled = action.equals("on") || (action.equals("toggle") && !cfg.enabled);
+                    cfg.save();
+                    c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud: " + (action.equals("reset") ? "layout reset" : cfg.enabled ? "ON" : "OFF")));
+                    return 1;
+                }));
+            }
+            dispatcher.register(root);
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvpjud").redirect(dispatcher.getRoot().getChild("pvphud")));
+        });
     }
 
     private static float bound(float v, float min, float max) {

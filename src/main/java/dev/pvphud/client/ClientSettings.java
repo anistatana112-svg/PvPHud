@@ -10,6 +10,9 @@ import org.slf4j.LoggerFactory;
 public final class ClientSettings {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     public boolean enabled = true;
+    public int chatX=0, chatY=0, scoreboardX=0, scoreboardY=0;
+    public float chatScale=1f, scoreboardScale=1f;
+    public void resetLayout(){ ClientSettings d=new ClientSettings(); chatX=chatY=scoreboardX=scoreboardY=0; chatScale=scoreboardScale=1f; scale=d.scale; offsetX=d.offsetX; offsetY=d.offsetY; personalScale=d.personalScale; personalX=d.personalX; personalY=d.personalY; cooldownScale=d.cooldownScale; cooldownX=d.cooldownX; cooldownY=d.cooldownY; appleScale=d.appleScale; appleX=d.appleX; appleY=d.appleY; pearlScale=d.pearlScale; pearlX=d.pearlX; pearlY=d.pearlY; }
     public boolean showPersonalHud = true;
     public float personalScale = .75f;
     public float cooldownScale = .75f;

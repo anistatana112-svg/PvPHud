@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "dev.pvphud.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ChatHudMixin",
+    "ScoreboardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
