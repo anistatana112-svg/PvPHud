@@ -12,6 +12,8 @@ public final class ClientSettings {
     public boolean enabled = true;
     public boolean showPersonalHud = true;
     public float personalScale = .75f;
+    public float cooldownScale = .75f;
+    public int cooldownX = -105, cooldownY = 35;
     public int personalX = -160, personalY = 35;
     public boolean showAppleTimer = true, showPearlTimer = true;
     public float appleScale = 1f, pearlScale = 1f;
