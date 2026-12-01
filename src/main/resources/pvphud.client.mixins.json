@@ -4,7 +4,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChatHudMixin",
-    "ScoreboardMixin"
+    "ScoreboardMixin",
+    "InvisibleMixin"
   ],
   "injectors": {
     "defaultRequire": 0

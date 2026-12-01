@@ -47,6 +47,11 @@ public final class PvPHudClient implements ClientModInitializer {
         cfg = ClientSettings.load();
         VanillaLayout.settings = cfg;
         registerControls();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {
+            var root = net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("addmod");
+            for(String action:new String[]{"on","off"}) root.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal(action).executes(c->{cfg.revealInvisible=action.equals("on");cfg.save();c.getSource().sendFeedback(net.minecraft.text.Text.literal("AddMod: "+action));return 1;}));
+            dispatcher.register(root);
+        });
         timers = new CombatTimers(cfg);
         personal = new PersonalHud(cfg);
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("scale").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("value", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0.35f, 2f)).executes(c -> { cfg.scale = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "value"); cfg.save(); c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud scale: " + cfg.scale)); return 1; })))));
@@ -101,7 +106,7 @@ public final class PvPHudClient implements ClientModInitializer {
             alpha = 0;
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
-            Identifier.of("pvphud", "target_hud"), (context, tick) -> { render(context, false); timers.render(context, MinecraftClient.getInstance(), false, 0, 0, false); personal.render(context, MinecraftClient.getInstance(), false, 0, 0, false); });
+            Identifier.of("pvphud", "target_hud"), (context, tick) -> { render(context, false); timers.render(context, MinecraftClient.getInstance(), false, 0, 0, false); personal.render(context, MinecraftClient.getInstance(), false, 0, 0, false); BowPreview.render(context, MinecraftClient.getInstance(), cfg); });
     }
 
     private void registerControls() {

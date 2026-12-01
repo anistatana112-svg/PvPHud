@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ChatHud.class)
 public class ChatHudMixin {
  @Inject(method="render",at=@At("HEAD"),require=0)
- private void pvphud$start(DrawContext ctx,int tick,int mouseX,int mouseY,boolean focused,CallbackInfo ci){if(VanillaLayout.active())VanillaLayout.push(ctx,true);}
+ private void pvphud$start(DrawContext ctx,CallbackInfo ci){if(VanillaLayout.active())VanillaLayout.push(ctx,true);}
  @Inject(method="render",at=@At("RETURN"),require=0)
- private void pvphud$end(DrawContext ctx,int tick,int mouseX,int mouseY,boolean focused,CallbackInfo ci){if(VanillaLayout.active())ctx.getMatrices().popMatrix();}
+ private void pvphud$end(DrawContext ctx,CallbackInfo ci){if(VanillaLayout.active())ctx.getMatrices().popMatrix();}
 }
