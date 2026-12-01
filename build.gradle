@@ -3,7 +3,7 @@ plugins {
     id 'maven-publish'
 }
 group = 'dev.pvphud'
-version = '1.1.3'
+version = '1.1.4'
 base { archivesName = 'PvPHud' }
 
 repositories { mavenCentral() }

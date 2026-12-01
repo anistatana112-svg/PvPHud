@@ -38,11 +38,13 @@ public final class PvPHudClient implements ClientModInitializer {
     private long previousFrame;
     private float alpha;
     private boolean resizing, dragging, mouseWasDown;
+    private CombatTimers timers;
     private int panelX, panelY, panelW, panelH, grabX, grabY;
     private static final ItemStack[] PREVIEW = {new ItemStack(Items.NETHERITE_HELMET), new ItemStack(Items.NETHERITE_CHESTPLATE), new ItemStack(Items.NETHERITE_LEGGINGS), new ItemStack(Items.NETHERITE_BOOTS)};
 
     @Override public void onInitializeClient() {
         cfg = ClientSettings.load();
+        timers = new CombatTimers(cfg);
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("pvphud").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("scale").then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument("value", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0.35f, 2f)).executes(c -> { cfg.scale = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(c, "value"); cfg.save(); c.getSource().sendFeedback(net.minecraft.text.Text.literal("PvPHud scale: " + cfg.scale)); return 1; })))));
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (!(screen instanceof net.minecraft.client.gui.screen.ChatScreen)) return;
@@ -67,13 +69,14 @@ public final class PvPHudClient implements ClientModInitializer {
                 if (!down && (resizing || dragging)) { resizing = false; dragging = false; cfg.save(); }
                 mouseWasDown = down;
                 render(ctx, true);
+                timers.render(ctx, client, true, mx, my, down);
                 ctx.fill(x-3,y-14,x+153,y+15,0xED101820);
                 ctx.drawText(client.textRenderer, "PvPHud: " + Math.round(cfg.scale*100) + "%", x,y-11,0xFFFFFFFF,true);
                 ctx.fill(x,y+4,x+150,y+8,0xFF526477);
                 int knob = x + Math.round((cfg.scale-.35f)/1.65f*150);
                 ctx.fill(knob-3,y,knob+3,y+12,0xFF54E2D4);
             });
-            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; dragging = false; mouseWasDown = false; cfg.save(); });
+            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; dragging = false; mouseWasDown = false; timers.finish(); cfg.save(); });
         });
         ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
             context.client().execute(() -> {
@@ -91,7 +94,7 @@ public final class PvPHudClient implements ClientModInitializer {
             alpha = 0;
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
-            Identifier.of("pvphud", "target_hud"), (context, tick) -> render(context, false));
+            Identifier.of("pvphud", "target_hud"), (context, tick) -> { render(context, false); timers.render(context, MinecraftClient.getInstance(), false, 0, 0, false); });
     }
 
     private static float bound(float v, float min, float max) {

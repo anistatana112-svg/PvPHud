@@ -10,6 +10,9 @@ import org.slf4j.LoggerFactory;
 public final class ClientSettings {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     public boolean enabled = true;
+    public boolean showAppleTimer = true, showPearlTimer = true;
+    public float appleScale = 1f, pearlScale = 1f;
+    public int appleX = -160, appleY = -65, pearlX = -160, pearlY = -25;
     public boolean showArmor = true;
     public boolean showHands = true;
     public boolean showDurability = true;
