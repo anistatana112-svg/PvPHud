@@ -37,7 +37,8 @@ public final class PvPHudClient implements ClientModInitializer {
     private Object lastWorld;
     private long previousFrame;
     private float alpha;
-    private boolean resizing;
+    private boolean resizing, dragging, mouseWasDown;
+    private int panelX, panelY, panelW, panelH, grabX, grabY;
     private static final ItemStack[] PREVIEW = {new ItemStack(Items.NETHERITE_HELMET), new ItemStack(Items.NETHERITE_CHESTPLATE), new ItemStack(Items.NETHERITE_LEGGINGS), new ItemStack(Items.NETHERITE_BOOTS)};
 
     @Override public void onInitializeClient() {
@@ -48,10 +49,23 @@ public final class PvPHudClient implements ClientModInitializer {
             net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((scr, ctx, mx, my, tick) -> {
                 int x = Math.max(4, width / 2 - 75), y = Math.max(4, height - 58);
                 boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(client.getWindow().getHandle(), 0) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
-                if (down && (resizing || (mx >= x && mx <= x + 150 && my >= y && my <= y + 12))) {
+                if (down && !mouseWasDown) {
+                    resizing = mx >= x && mx <= x + 150 && my >= y && my <= y + 12;
+                    dragging = !resizing && mx >= panelX && mx < panelX + panelW && my >= panelY && my < panelY + panelH;
+                    grabX = mx - panelX; grabY = my - panelY;
+                }
+                if (down && resizing) {
                     resizing = true;
                     cfg.scale = bound(.35f + (mx - x) / 150f * 1.65f, .35f, 2f);
-                } else if (!down && resizing) { resizing = false; cfg.save(); }
+                }
+                if (down && dragging) {
+                    int px = Math.max(4, Math.min(width - panelW - 4, mx - grabX));
+                    int py = Math.max(4, Math.min(height - panelH - 4, my - grabY));
+                    cfg.offsetX = px - width / 2;
+                    cfg.offsetY = py - height / 2;
+                }
+                if (!down && (resizing || dragging)) { resizing = false; dragging = false; cfg.save(); }
+                mouseWasDown = down;
                 render(ctx, true);
                 ctx.fill(x-3,y-14,x+153,y+15,0xED101820);
                 ctx.drawText(client.textRenderer, "PvPHud: " + Math.round(cfg.scale*100) + "%", x,y-11,0xFFFFFFFF,true);
@@ -59,7 +73,7 @@ public final class PvPHudClient implements ClientModInitializer {
                 int knob = x + Math.round((cfg.scale-.35f)/1.65f*150);
                 ctx.fill(knob-3,y,knob+3,y+12,0xFF54E2D4);
             });
-            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; cfg.save(); });
+            net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.remove(screen).register(scr -> { resizing = false; dragging = false; mouseWasDown = false; cfg.save(); });
         });
         ClientPlayNetworking.registerGlobalReceiver(AppleCountsPayload.ID, (payload, context) ->
             context.client().execute(() -> {
@@ -132,16 +146,13 @@ public final class PvPHudClient implements ClientModInitializer {
         int sh = mc.getWindow().getScaledHeight();
         int centerX = sw / 2;
         int centerY = sh / 2;
-        float scale = Math.min(cfg.scale, Math.min((sw / 2f - 18) / PANEL_WIDTH, (sh - 8f) / height));
+        float scale = Math.min(cfg.scale, Math.min((sw - 8f) / PANEL_WIDTH, (sh - 8f) / height));
         if (scale < .3f) return;
         int pw = (int) Math.ceil(PANEL_WIDTH * scale);
         int ph = (int) Math.ceil(height * scale);
-        boolean right = cfg.offsetX >= 0;
-        int x = right
-            ? Math.max(centerX + 16, Math.min(sw - pw - 4, centerX + cfg.offsetX))
-            : Math.min(centerX - pw - 16, Math.max(4, centerX + cfg.offsetX - pw));
-        x = Math.max(4, Math.min(sw - pw - 4, x));
+        int x = Math.max(4, Math.min(sw - pw - 4, centerX + cfg.offsetX));
         int y = Math.max(4, Math.min(sh - ph - 4, centerY + cfg.offsetY));
+        if (preview) { panelX = x; panelY = y; panelW = pw; panelH = ph; }
         var mat = ctx.getMatrices();
         mat.pushMatrix();
         mat.translate(x, y);
